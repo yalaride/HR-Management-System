@@ -33,7 +33,20 @@ interface GeneratePayslipModalProps {
     netPay: number;
     paymentMethod: string;
     paymentDate: string;
-  }) => void;
+  }) => void | Promise<void>;
+  initialSlip?: {
+    employeeId: string;
+    jobTitle: string;
+    period: string;
+    basicSalary: number;
+    allowances: number;
+    deductions: number;
+    bonus: number;
+    tax: number;
+    taxMode: "deduct" | "add";
+    paymentMethod: string;
+    paymentDate: string;
+  } | null;
 }
 
 const getLocalTodayDateString = () => {
@@ -96,6 +109,7 @@ export default function GeneratePayslipModal({
   employees = [],
   isLoading = false,
   onSave,
+  initialSlip = null,
 }: GeneratePayslipModalProps) {
   const [formData, setFormData] = useState({
     employeeId: "",
@@ -123,6 +137,8 @@ export default function GeneratePayslipModal({
   const paymentMethodRef = useRef<HTMLDivElement>(null);
 
   const [validationError, setValidationError] = useState("");
+  const [issuing, setIssuing] = useState(false);
+  const issuingRef = useRef(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -152,6 +168,8 @@ export default function GeneratePayslipModal({
   // Handle auto-calculation whenever Employee or Pay Period changes
   useEffect(() => {
     if (!formData.employeeId || !formData.period) return;
+    const savedKey = initialSlip ? `${initialSlip.employeeId}|${initialSlip.period}` : "";
+    const preserveSavedFigures = savedKey === `${formData.employeeId}|${formData.period}`;
 
     const fetchCalculation = async () => {
       try {
@@ -164,12 +182,13 @@ export default function GeneratePayslipModal({
             basicSalary: data.basicSalary,
             deductions: data.deductions,
           });
-          // Update the inputs automatically
-          setFormData((prev) => ({
-            ...prev,
-            basicSalary: data.basicSalary,
-            deductions: data.deductions,
-          }));
+          if (!preserveSavedFigures) {
+            setFormData((prev) => ({
+              ...prev,
+              basicSalary: data.basicSalary,
+              deductions: data.deductions,
+            }));
+          }
         }
       } catch (err) {
         console.error("Auto-calculation fetch failed:", err);
@@ -177,7 +196,7 @@ export default function GeneratePayslipModal({
     };
 
     fetchCalculation();
-  }, [formData.employeeId, formData.period]);
+  }, [formData.employeeId, formData.period, initialSlip]);
 
   // Reset the form during render when the modal transitions to open
   // (official "adjust state when a prop changes" pattern).
@@ -185,18 +204,19 @@ export default function GeneratePayslipModal({
   if (isOpen !== prevIsOpen) {
     setPrevIsOpen(isOpen);
     if (isOpen) {
+      const saved = initialSlip;
       setFormData({
-        employeeId: "",
-        jobTitle: "",
-        period: getDefaultPeriod(),
-        basicSalary: 0,
-        allowances: 0,
-        deductions: 0,
-        bonus: 0,
-        tax: 0,
-        taxMode: "deduct",
-        paymentMethod: "Bank Transfer",
-        paymentDate: getLocalTodayDateString(),
+        employeeId: saved?.employeeId || "",
+        jobTitle: saved?.jobTitle || "",
+        period: saved?.period || getDefaultPeriod(),
+        basicSalary: saved?.basicSalary || 0,
+        allowances: saved?.allowances || 0,
+        deductions: saved?.deductions || 0,
+        bonus: saved?.bonus || 0,
+        tax: saved?.tax || 0,
+        taxMode: saved?.taxMode || "deduct",
+        paymentMethod: saved?.paymentMethod || "Bank Transfer",
+        paymentDate: saved?.paymentDate || getLocalTodayDateString(),
       });
       setAutoCalculatedValues({ basicSalary: 0, deductions: 0 });
       setValidationError("");
@@ -269,8 +289,9 @@ export default function GeneratePayslipModal({
     formData.basicSalary + formData.allowances + formData.bonus - formData.deductions + taxEffect;
   const monthInputBounds = getMonthInputBounds();
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (issuingRef.current) return;
 
     if (!formData.employeeId) {
       setValidationError("Please select an employee.");
@@ -286,20 +307,27 @@ export default function GeneratePayslipModal({
     }
 
     setValidationError("");
+    issuingRef.current = true;
+    setIssuing(true);
 
-    onSave({
-      employeeId: formData.employeeId,
-      period: formData.period,
-      basicSalary: formData.basicSalary,
-      allowances: formData.allowances,
-      deductions: formData.deductions,
-      bonus: formData.bonus,
-      tax: formData.tax,
-      taxMode: formData.taxMode,
-      netPay,
-      paymentMethod: formData.paymentMethod,
-      paymentDate: formData.paymentDate,
-    });
+    try {
+      await onSave({
+        employeeId: formData.employeeId,
+        period: formData.period,
+        basicSalary: formData.basicSalary,
+        allowances: formData.allowances,
+        deductions: formData.deductions,
+        bonus: formData.bonus,
+        tax: formData.tax,
+        taxMode: formData.taxMode,
+        netPay,
+        paymentMethod: formData.paymentMethod,
+        paymentDate: formData.paymentDate,
+      });
+    } finally {
+      issuingRef.current = false;
+      setIssuing(false);
+    }
   };
 
   const selectedEmployeeObj = (employees || []).find((emp) => {
@@ -344,7 +372,9 @@ export default function GeneratePayslipModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
         className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs transition-opacity z-10"
-        onClick={onClose}
+        onClick={() => {
+          if (!issuing) onClose();
+        }}
       />
 
       <div className="relative bg-surface-card border border-line-subtle rounded-2xl max-w-2xl w-full p-6 shadow-2xl z-20 animate-in fade-in zoom-in-95 duration-150">
@@ -352,15 +382,22 @@ export default function GeneratePayslipModal({
 
         <div className="flex items-center justify-between pb-4 border-b border-line-subtle">
           <div>
-            <h2 className="text-base font-extrabold text-content-main tracking-tight">Generate Payslip</h2>
+            <h2 className="text-base font-extrabold text-content-main tracking-tight">
+              {initialSlip ? "Edit Payslip" : "Generate Payslip"}
+            </h2>
             <p className="text-[11px] text-content-secondary mt-0.5 font-medium">
-              Record and issue a salary statement entry linked to an employee.
+              {initialSlip
+                ? "Update this salary statement. The same receipt is saved again."
+                : "Record and issue a salary statement entry linked to an employee."}
             </p>
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-content-muted hover:text-brand-accent hover:bg-brand-subtle transition cursor-pointer"
+            onClick={() => {
+              if (!issuing) onClose();
+            }}
+            disabled={issuing}
+            className="p-1.5 rounded-lg text-content-muted hover:text-brand-accent hover:bg-brand-subtle transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <X className="w-4 h-4" />
           </button>
@@ -694,16 +731,29 @@ export default function GeneratePayslipModal({
           <div className="flex justify-end items-center gap-2 pt-4 border-t border-line-subtle">
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2.5 text-xs font-semibold text-content-secondary bg-surface-main hover:bg-brand-subtle hover:text-brand-accent rounded-xl border border-line-subtle transition cursor-pointer"
+              onClick={() => {
+                if (!issuing) onClose();
+              }}
+              disabled={issuing}
+              className="px-4 py-2.5 text-xs font-semibold text-content-secondary bg-surface-main hover:bg-brand-subtle hover:text-brand-accent rounded-xl border border-line-subtle transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2.5 text-xs font-bold text-white bg-brand-accent hover:bg-brand-hover rounded-xl shadow-xs hover:shadow-md transition cursor-pointer"
+              disabled={issuing}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-brand-accent hover:bg-brand-hover rounded-xl shadow-xs hover:shadow-md transition cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
             >
-              Issue Payment Receipt
+              {issuing ? (
+                <>
+                  <span className="h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+                  {initialSlip ? "Saving..." : "Issuing..."}
+                </>
+              ) : initialSlip ? (
+                "Save changes"
+              ) : (
+                "Issue Payment Receipt"
+              )}
             </button>
           </div>
         </form>

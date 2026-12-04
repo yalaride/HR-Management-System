@@ -138,7 +138,7 @@ export default function AdminAttendancePage() {
 
   // History states — default drill target derives from the loaded sheet
   const [drillEmployeeIdState, setDrillEmployeeId] = useState("");
-  const [drillPeriod, setDrillPeriod] = useState<"this-month" | "last-month" | "all">("this-month");
+  const [drillPeriod, setDrillPeriod] = useState<"this-month" | "last-month" | "all" | "custom">("this-month");
 
   // Modal triggers
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);

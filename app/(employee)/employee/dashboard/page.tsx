@@ -389,6 +389,8 @@ export default function EmployeeDashboardPage() {
               emptyMessage="No dispatch records are mapped to your account yet."
               formatCurrency={formatCurrency}
               showEmployeeColumn={false}
+              showAllowance
+              showStatus={false}
             />
           </div>
         </div>

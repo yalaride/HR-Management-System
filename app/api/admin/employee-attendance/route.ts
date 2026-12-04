@@ -26,7 +26,10 @@ export async function GET(request: Request) {
     const period = searchParams.get("period");
 
     if (userId) {
-      const history = await getUserAttendanceHistory(userId, period);
+      const history = await getUserAttendanceHistory(userId, period, {
+        from: searchParams.get("from"),
+        to: searchParams.get("to"),
+      });
       return NextResponse.json(history, { status: 200 });
     }
 

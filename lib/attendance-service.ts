@@ -261,7 +261,11 @@ export async function getDayAttendanceSheet(date: string, options: DaySheetOptio
 }
 
 /** Per-employee history with stats and month-lock state */
-export async function getUserAttendanceHistory(userId: string, period: string | null) {
+export async function getUserAttendanceHistory(
+  userId: string,
+  period: string | null,
+  range?: { from?: string | null; to?: string | null }
+) {
   await dbConnect();
   await getActiveSettings();
 
@@ -269,8 +273,19 @@ export async function getUserAttendanceHistory(userId: string, period: string | 
   const [currentYear, currentMonth] = todayStr.split("-").map((n) => parseInt(n, 10));
 
   const query: Record<string, unknown> = { userId };
+  const customFrom = period === "custom" && /^\d{4}-\d{2}-\d{2}$/.test(range?.from || "") ? String(range?.from) : "";
+  const customTo = period === "custom" && /^\d{4}-\d{2}-\d{2}$/.test(range?.to || "") ? String(range?.to) : "";
+  const useCustom = Boolean(customFrom && customTo);
 
-  if (period === "this-month") {
+  if (useCustom) {
+    const from = customFrom <= customTo ? customFrom : customTo;
+    const to = (customFrom <= customTo ? customTo : customFrom) > todayStr
+      ? todayStr
+      : customFrom <= customTo
+        ? customTo
+        : customFrom;
+    query.date = { $gte: from, $lte: to < from ? from : to };
+  } else if (period === "this-month" || period === "custom") {
     const monthStr = String(currentMonth).padStart(2, "0");
     query.date = { $gte: `${currentYear}-${monthStr}-01`, $lte: `${currentYear}-${monthStr}-31` };
   } else if (period === "last-month") {
@@ -313,7 +328,16 @@ export async function getUserAttendanceHistory(userId: string, period: string | 
   let rangeFrom = `${currentYear}-${monthStr}-01`;
   let rangeTo = todayStr;
   let quotaTo = `${currentYear}-${monthStr}-${String(new Date(Date.UTC(currentYear, currentMonth, 0)).getUTCDate()).padStart(2, "0")}`;
-  if (period === "last-month") {
+  if (useCustom) {
+    const from = customFrom <= customTo ? customFrom : customTo;
+    const to = customFrom <= customTo ? customTo : customFrom;
+    rangeFrom = from;
+    rangeTo = to > todayStr ? todayStr : to;
+    if (rangeFrom > rangeTo) rangeFrom = rangeTo;
+    const [toYear, toMonth] = rangeTo.split("-").map((part) => Number(part));
+    const lastDay = new Date(Date.UTC(toYear, toMonth, 0)).getUTCDate();
+    quotaTo = `${rangeTo.slice(0, 7)}-${String(lastDay).padStart(2, "0")}`;
+  } else if (period === "last-month") {
     const lastMonth = currentMonth === 1 ? 12 : currentMonth - 1;
     const lastYear = currentMonth === 1 ? currentYear - 1 : currentYear;
     const lastMonthStr = String(lastMonth).padStart(2, "0");
@@ -331,6 +355,13 @@ export async function getUserAttendanceHistory(userId: string, period: string | 
   const joinDate = employee?.joinDate ? getKarachiDateString(new Date(employee.joinDate)) : "";
   if (joinDate && joinDate > rangeFrom) rangeFrom = joinDate;
   if (rangeFrom > rangeTo) rangeFrom = rangeTo;
+  if (useCustom && rangeFrom.slice(0, 7) === rangeTo.slice(0, 7)) {
+    const [lockYear, lockMonth] = rangeFrom.split("-").map((part) => Number(part));
+    const lockObj = await MonthlyAttendance.findOne({ userId, year: lockYear, month: lockMonth })
+      .select("isLocked")
+      .lean<{ isLocked?: boolean } | null>();
+    isLocked = Boolean(lockObj?.isLocked);
+  }
 
   const [holidays, leaves, omissions, absenceCovers, workFromHomeDays] = await Promise.all([
     Holiday.find({ startDate: { $lte: rangeTo }, endDate: { $gte: rangeFrom } })
@@ -402,6 +433,7 @@ export async function getUserAttendanceHistory(userId: string, period: string | 
       name: employee?.name || "",
       designation: employee?.designation || "",
       department: employee?.department || "",
+      joinDate,
     },
     stats: {
       totalDays: report.summary.workingDays,

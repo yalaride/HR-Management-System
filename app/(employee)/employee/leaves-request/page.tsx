@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
-import { AlertCircle, CheckCircle2, Plus } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, Plus } from "lucide-react";
 import LeaveHistoryTable, { LeaveRecord } from "@/app/components/employee/LeaveHistoryTable";
 import { LeaveDetailsModal } from "@/app/components/admin/leaves/LeaveDetailsModal";
 import ApplyLeaveModal from "@/app/components/employee/ApplyLeaveModal";
 import { LeaveRequest } from "@/lib/types";
+import { karachiToday, monthKey, monthUsage, shiftMonth } from "@/lib/monthly-leave";
 
 // Standard SWR fetcher
 const fetcher = async (url: string) => {
@@ -31,7 +32,19 @@ function leaveTitle(type?: string): LeaveRequest["type"] {
   return "Other Leave";
 }
 
+function monthLabel(month: string): string {
+  return new Date(`${month}-01T00:00:00.000Z`).toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 export default function EmployeeLeavesPage() {
+  const runningMonth = monthKey(karachiToday());
+  const [selectedMonth, setSelectedMonth] = useState(runningMonth);
+  const [isMonthOpen, setIsMonthOpen] = useState(false);
+  const monthRef = useRef<HTMLDivElement>(null);
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -49,6 +62,52 @@ export default function EmployeeLeavesPage() {
     return Array.isArray(data?.leaves) ? data.leaves : [];
   }, [data]);
 
+  const monthOptions = useMemo(() => {
+    const months = new Set<string>();
+    for (let delta = -11; delta <= 1; delta += 1) months.add(shiftMonth(runningMonth, delta));
+    for (const leave of history) {
+      if (leave.startDate) months.add(leave.startDate.slice(0, 7));
+      if (leave.endDate) months.add(leave.endDate.slice(0, 7));
+    }
+    return [...months].filter((month) => /^\d{4}-\d{2}$/.test(month)).sort((a, b) => b.localeCompare(a));
+  }, [history, runningMonth]);
+
+  const selectedUsage = useMemo(() => {
+    return monthUsage(
+      history.map((leave) => ({
+        type: leave.type,
+        status: leave.status,
+        startDate: leave.startDate,
+        endDate: leave.endDate,
+      })),
+      selectedMonth
+    );
+  }, [history, selectedMonth]);
+
+  const selectedQuota = {
+    label: monthLabel(selectedMonth),
+    fullUsed: selectedUsage.full,
+    fullRemaining: Math.max(0, 2 - selectedUsage.full),
+    halfUsed: selectedUsage.half,
+    halfRemaining: Math.max(0, 1 - selectedUsage.half),
+  };
+
+  const visibleHistory = useMemo(() => {
+    const start = `${selectedMonth}-01`;
+    const end = `${selectedMonth}-31`;
+    return history.filter((leave) => leave.startDate <= end && leave.endDate >= start);
+  }, [history, selectedMonth]);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (monthRef.current && !monthRef.current.contains(event.target as Node)) {
+        setIsMonthOpen(false);
+      }
+    }
+    if (isMonthOpen) document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isMonthOpen]);
+
   const canRequestLeave = !loading && !Array.isArray(data) && data?.canRequestLeave !== false;
   const displayMessage =
     message ||
@@ -65,7 +124,7 @@ export default function EmployeeLeavesPage() {
     const mappedType = leaveTitle(record.type);
     const upper = String(record.type || "").toUpperCase();
     const monthly = upper.includes("FULL") || upper.includes("HALF") || upper.includes("URGENT") || upper.includes("EXTRA");
-    const quota = !Array.isArray(data) ? data?.quota?.currentMonth : undefined;
+    const quota = selectedQuota;
 
     const mappedStatus: LeaveRequest["status"] =
       record.status?.toUpperCase() === "APPROVED"
@@ -190,11 +249,38 @@ export default function EmployeeLeavesPage() {
           ))}
         </div>
       ) : data?.quota?.currentMonth ? (
-        <div className="overflow-hidden rounded-2xl border border-line-subtle bg-white shadow-xs">
+        <div className="relative z-20 rounded-2xl border border-line-subtle bg-white shadow-xs">
           <div className="flex items-center justify-between gap-3 border-b border-line-subtle bg-slate-50/70 px-5 py-4">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-widest text-content-muted">This month</p>
-              <h2 className="mt-1 text-lg font-extrabold text-content-main">{data.quota.currentMonth.label}</h2>
+            <div ref={monthRef} className="relative">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-content-muted">
+                {selectedMonth === runningMonth ? "This month" : "Selected month"}
+              </p>
+              <button
+                type="button"
+                onClick={() => setIsMonthOpen((open) => !open)}
+                className="mt-1 inline-flex items-center gap-2 text-lg font-extrabold text-content-main cursor-pointer"
+              >
+                {selectedQuota.label}
+                <ChevronDown className={`w-4 h-4 text-content-muted transition-transform ${isMonthOpen ? "rotate-180" : ""}`} />
+              </button>
+              {isMonthOpen && (
+                <div className="dropdown-panel absolute left-0 z-50 mt-1.5 max-h-60 w-52 overflow-y-auto">
+                  {monthOptions.map((month) => (
+                    <button
+                      key={month}
+                      type="button"
+                      onClick={() => {
+                        setSelectedMonth(month);
+                        setIsMonthOpen(false);
+                      }}
+                      className={`dropdown-option ${month === selectedMonth ? "dropdown-option-active" : ""}`}
+                    >
+                      {monthLabel(month)}
+                      {month === runningMonth ? " · Now" : ""}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <span className="rounded-full bg-white px-3 py-1 text-[10px] font-bold text-content-secondary border border-line-subtle">
               Does not carry forward
@@ -204,7 +290,7 @@ export default function EmployeeLeavesPage() {
             <div className="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4">
               <p className="text-[10px] font-bold uppercase tracking-widest text-indigo-700">Full days</p>
               <p className="mt-2 text-3xl font-black text-content-main">
-                {data.quota.currentMonth.fullRemaining}
+                {selectedQuota.fullRemaining}
                 <span className="ml-1 text-sm font-semibold text-content-muted">left of 2</span>
               </p>
               <div className="mt-3 flex gap-1.5">
@@ -212,29 +298,29 @@ export default function EmployeeLeavesPage() {
                   <span
                     key={slot}
                     className={`h-2 flex-1 rounded-full ${
-                      slot < data.quota.currentMonth.fullUsed ? "bg-indigo-500" : "bg-indigo-100"
+                      slot < selectedQuota.fullUsed ? "bg-indigo-500" : "bg-indigo-100"
                     }`}
                   />
                 ))}
               </div>
               <p className="mt-2 text-xs font-semibold text-content-secondary">
-                Used {data.quota.currentMonth.fullUsed}
+                Used {selectedQuota.fullUsed}
               </p>
             </div>
             <div className="rounded-2xl border border-sky-100 bg-sky-50/60 p-4">
               <p className="text-[10px] font-bold uppercase tracking-widest text-sky-700">Half day</p>
               <p className="mt-2 text-3xl font-black text-content-main">
-                {data.quota.currentMonth.halfRemaining}
+                {selectedQuota.halfRemaining}
                 <span className="ml-1 text-sm font-semibold text-content-muted">left of 1</span>
               </p>
               <div className="mt-3 h-2 rounded-full bg-sky-100">
                 <div
                   className="h-2 rounded-full bg-sky-500"
-                  style={{ width: data.quota.currentMonth.halfUsed ? "100%" : "0%" }}
+                  style={{ width: selectedQuota.halfUsed ? "100%" : "0%" }}
                 />
               </div>
               <p className="mt-2 text-xs font-semibold text-content-secondary">
-                Used {data.quota.currentMonth.halfUsed}
+                Used {selectedQuota.halfUsed}
               </p>
             </div>
           </div>
@@ -247,18 +333,21 @@ export default function EmployeeLeavesPage() {
           const row = (e.target as HTMLElement).closest("tbody tr") as HTMLTableRowElement | null;
           if (row) {
             const index = row.sectionRowIndex;
-            if (index !== -1 && history[index]) {
-              handleRowClick(history[index]);
+            if (index !== -1 && visibleHistory[index]) {
+              handleRowClick(visibleHistory[index]);
             }
           }
         }}
         className="overflow-x-auto rounded-2xl bg-surface-card border border-line-subtle shadow-xs"
       >
-        {history && history.length > 0 ? (
-          <LeaveHistoryTable history={history} />
+        {visibleHistory.length > 0 ? (
+          <LeaveHistoryTable
+            history={visibleHistory}
+            description={`Leave requests in ${selectedQuota.label}.`}
+          />
         ) : (
           <div className="text-center py-12 text-content-muted">
-            <p className="text-xs font-medium">No leave records found.</p>
+            <p className="text-xs font-medium">No leave records for {selectedQuota.label}.</p>
           </div>
         )}
       </div>

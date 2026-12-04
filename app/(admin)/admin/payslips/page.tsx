@@ -120,6 +120,7 @@ export default function AdminPayslipsPage() {
   const [monthFilter, setMonthFilter] = useState(() => getCurrentMonthYear().month);
   const [yearFilter, setYearFilter] = useState(() => getCurrentMonthYear().year);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingSlip, setEditingSlip] = useState<ExtendedPayslipRecord | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -218,6 +219,43 @@ export default function AdminPayslipsPage() {
     }).format(amount).replace(/\u0024/g, "");
   };
 
+  const payslipToForm = (slip: ExtendedPayslipRecord) => {
+    const paymentDate = (() => {
+      if (!slip.paymentDate) return "";
+      const date = new Date(slip.paymentDate);
+      if (Number.isNaN(date.getTime())) return "";
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Karachi",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(date);
+    })();
+    const linkedEmployee = slip.employeeId && typeof slip.employeeId === "object" ? slip.employeeId : null;
+    return {
+      employeeId: linkedEmployee?._id
+        ? String(linkedEmployee._id)
+        : typeof slip.employeeId === "string"
+          ? slip.employeeId
+          : "",
+      jobTitle: linkedEmployee?.jobTitle || slip.employeeRole || "",
+      period: slip.period,
+      basicSalary: slip.basicSalary,
+      allowances: slip.allowances || 0,
+      deductions: slip.deductions || 0,
+      bonus: slip.bonus || 0,
+      tax: slip.tax || 0,
+      taxMode: slip.taxMode === "add" ? "add" as const : "deduct" as const,
+      paymentMethod: slip.paymentMethod || "Bank Transfer",
+      paymentDate,
+    };
+  };
+
+  const editingForm = useMemo(
+    () => (editingSlip ? payslipToForm(editingSlip) : null),
+    [editingSlip]
+  );
+
   const handleSavePayslip = async (newSlip: {
     employeeId: string;
     period: string;
@@ -232,11 +270,14 @@ export default function AdminPayslipsPage() {
     paymentDate: string;
   }) => {
     try {
-      const response = await fetch("/api/admin/payslips", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newSlip),
-      });
+      const response = await fetch(
+        editingSlip ? `/api/admin/payslips/${editingSlip._id}` : "/api/admin/payslips",
+        {
+          method: editingSlip ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(newSlip),
+        }
+      );
 
       if (!response.ok) {
         const rawText = await response.text();
@@ -254,12 +295,12 @@ export default function AdminPayslipsPage() {
       }
 
       await response.json();
-      // Revalidate so re-generated slips for the same employee/period all appear
       await mutatePayslips();
       setIsModalOpen(false);
+      setEditingSlip(null);
     } catch (err) {
       console.error("Submission failed:", err);
-      alert(err instanceof Error ? err.message : "Failed to record payment. Please check parameters and try again.");
+      alert(err instanceof Error ? err.message : editingSlip ? "Failed to update the payslip." : "Failed to record payment. Please check parameters and try again.");
     }
   };
 
@@ -400,7 +441,10 @@ export default function AdminPayslipsPage() {
         </div>
 
         <button
-          onClick={() => setIsModalOpen(true)}
+          onClick={() => {
+            setEditingSlip(null);
+            setIsModalOpen(true);
+          }}
           className="inline-flex w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-brand-accent px-5 py-2.5 text-xs font-bold text-white shadow-xs transition-all duration-150 hover:bg-brand-hover active:scale-[0.98] cursor-pointer sm:w-auto"
         >
           <span>Record Payment</span>
@@ -489,22 +533,31 @@ export default function AdminPayslipsPage() {
         }
         showAdminControls
         showVersion={false}
-        showPaymentDate
+        showAllowance
+        showStatus={false}
         showReference
         formatCurrency={formatCurrency}
         companyDetails={companyDetails}
         onDelete={handleDeletePayslip}
+        onEdit={(slip) => {
+          setEditingSlip(slip);
+          setIsModalOpen(true);
+        }}
         deletingId={deletingId}
       />
 
       {/* Generate Payslip Modal */}
       <ExtendedGeneratePayslipModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingSlip(null);
+        }}
         employees={employees}
-        isLoading={isLoading} 
+        isLoading={isLoading}
         onSave={handleSavePayslip}
         companyDetails={companyDetails}
+        initialSlip={editingForm}
       />
     </div>
   );

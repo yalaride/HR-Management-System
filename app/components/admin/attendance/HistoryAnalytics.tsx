@@ -36,6 +36,7 @@ interface Employee {
   name: string;
   department: string;
   designation: string;
+  joinDate?: string | Date | null;
 }
 
 interface AttendanceLog {
@@ -61,8 +62,8 @@ interface HistoryProps {
   employees: Employee[];
   selectedEmployeeId: string;
   onEmployeeChange: (id: string) => void;
-  period: "this-month" | "last-month" | "all";
-  onPeriodChange: (p: "this-month" | "last-month" | "all") => void;
+  period: "this-month" | "last-month" | "all" | "custom";
+  onPeriodChange: (p: "this-month" | "last-month" | "all" | "custom") => void;
   shiftStart?: string;
   shiftEnd?: string;
   canDelete?: boolean;
@@ -77,6 +78,39 @@ function formatTo12Hour(timeStr: string): string {
   const period = h >= 12 ? "PM" : "AM";
   const hour12 = h % 12 || 12;
   return `${String(hour12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+function karachiToday(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function formatDisplayDate(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const [year, month, day] = iso.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function toKarachiDate(value?: string | Date | null): string {
+  if (!value) return "";
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
 }
 
 function formatToLocalTimeInput(dateString: string | null | undefined, defaultTime: string): string {
@@ -109,7 +143,7 @@ export default function HistoryAnalytics({
 }: HistoryProps) {
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
   const [report, setReport] = useState<AttendanceReport | null>(null);
-  const [employeeProfile, setEmployeeProfile] = useState({ name: "", designation: "", department: "" });
+  const [employeeProfile, setEmployeeProfile] = useState({ name: "", designation: "", department: "", joinDate: "" });
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [stats, setStats] = useState<HistoryStats>({
     totalDays: 0,
@@ -123,6 +157,8 @@ export default function HistoryAnalytics({
   const [hasLastMonth, setHasLastMonth] = useState(false);
   const [refreshCounter, setRefreshCounter] = useState(0);
   const loadedKey = useRef("");
+  const [rangeFrom, setRangeFrom] = useState("");
+  const [rangeTo, setRangeTo] = useState("");
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
 
   // Modular Retro Modal Controls
@@ -140,6 +176,13 @@ export default function HistoryAnalytics({
   const empRef = useRef<HTMLDivElement>(null);
 
   const selectedEmp = employees.find((e) => e.userId === selectedEmployeeId);
+  const today = karachiToday();
+  const joinDate = toKarachiDate(selectedEmp?.joinDate) || employeeProfile.joinDate;
+
+  useEffect(() => {
+    if (period !== "custom" || !joinDate) return;
+    if (rangeFrom && rangeFrom < joinDate) setRangeFrom(joinDate);
+  }, [joinDate, period, rangeFrom]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -164,16 +207,27 @@ export default function HistoryAnalytics({
       await Promise.resolve();
       if (!isMounted) return;
 
-      const requestKey = `${selectedEmployeeId}:${period}`;
+      const requestKey = `${selectedEmployeeId}:${period}:${rangeFrom}:${rangeTo}`;
       if (loadedKey.current !== requestKey) setIsLoading(true);
       try {
-        const res = await fetch(`/api/admin/employee-attendance?userId=${selectedEmployeeId}&period=${period}`);
+        const params = new URLSearchParams({ userId: selectedEmployeeId, period });
+        if (period === "custom") {
+          if (!rangeFrom || !rangeTo) return;
+          params.set("from", rangeFrom);
+          params.set("to", rangeTo);
+        }
+        const res = await fetch(`/api/admin/employee-attendance?${params.toString()}`);
         if (res.ok && isMounted) {
           const data = await res.json();
           setLogs(data.logs || []);
           setHasLastMonth(Boolean(data.hasLastMonth));
           setReport(data.report || null);
-          setEmployeeProfile(data.employee || { name: "", designation: "", department: "" });
+          setEmployeeProfile({
+            name: data.employee?.name || "",
+            designation: data.employee?.designation || "",
+            department: data.employee?.department || "",
+            joinDate: data.employee?.joinDate || "",
+          });
           setStats(data.stats || {});
           setIsLocked(!!data.isLocked);
           loadedKey.current = requestKey;
@@ -192,7 +246,7 @@ export default function HistoryAnalytics({
     return () => {
       isMounted = false;
     };
-  }, [selectedEmployeeId, period, refreshCounter]);
+  }, [selectedEmployeeId, period, refreshCounter, rangeFrom, rangeTo]);
 
   useEffect(() => {
     if (!hasLastMonth && period === "last-month") onPeriodChange("this-month");
@@ -451,6 +505,64 @@ export default function HistoryAnalytics({
               >
                 All Partitioned Records
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const start = joinDate || today;
+                  setRangeFrom(start);
+                  setRangeTo(today);
+                  onPeriodChange("custom");
+                }}
+                className={`w-full py-2.5 text-xs font-bold rounded-xl border transition cursor-pointer ${
+                  period === "custom"
+                    ? "bg-brand-subtle text-brand-accent border-brand-accent"
+                    : "bg-white text-content-secondary border-line-subtle hover:bg-slate-50"
+                }`}
+              >
+                Custom range
+              </button>
+              {period === "custom" && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <label className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-content-muted">From</span>
+                    <input
+                      type="date"
+                      value={rangeFrom}
+                      min={joinDate || undefined}
+                      max={rangeTo || today}
+                      onChange={(event) => {
+                        const next = event.target.value;
+                        if (!next) return;
+                        if (joinDate && next < joinDate) return;
+                        setRangeFrom(next);
+                        if (rangeTo && next > rangeTo) setRangeTo(next);
+                      }}
+                      className="w-full rounded-xl border border-line-subtle bg-white px-2 py-2 text-xs font-semibold text-content-main"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-content-muted">To</span>
+                    <input
+                      type="date"
+                      value={rangeTo}
+                      min={rangeFrom || joinDate || undefined}
+                      max={today}
+                      onChange={(event) => {
+                        const next = event.target.value;
+                        if (!next || next > today) return;
+                        if (rangeFrom && next < rangeFrom) return;
+                        setRangeTo(next);
+                      }}
+                      className="w-full rounded-xl border border-line-subtle bg-white px-2 py-2 text-xs font-semibold text-content-main"
+                    />
+                  </label>
+                  <p className="col-span-2 text-[10px] leading-relaxed text-content-secondary">
+                    {joinDate
+                      ? `From starts on the joining date, ${joinDate}. Earlier dates stay closed.`
+                      : "From can start on any past working day."}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 
@@ -468,6 +580,7 @@ export default function HistoryAnalytics({
               <div className="font-extrabold text-content-main">{selectedEmp.name}</div>
               <div className="text-[10px] text-content-secondary">Designation: {selectedEmp.designation}</div>
               <div className="text-[10px] text-content-secondary">Department: {selectedEmp.department}</div>
+              {joinDate ? <div className="text-[10px] text-content-secondary">Joined: {joinDate}</div> : null}
             </div>
           )}
         </div>
@@ -548,11 +661,13 @@ export default function HistoryAnalytics({
                   designation: employeeProfile.designation || selectedEmp?.designation || "",
                   department: employeeProfile.department || selectedEmp?.department || "",
                   periodLabel:
-                    period === "last-month"
-                      ? `Last Month (${karachiMonthLabel(-1)})`
-                      : period === "all"
-                        ? "This Year"
-                        : `This Month (${karachiMonthLabel(0)})`,
+                    period === "custom"
+                      ? `${formatDisplayDate(report.from)} to ${formatDisplayDate(report.to)}`
+                      : period === "last-month"
+                        ? `Last Month (${karachiMonthLabel(-1)})`
+                        : period === "all"
+                          ? "This Year"
+                          : `This Month (${karachiMonthLabel(0)})`,
                   report,
                 });
               }}

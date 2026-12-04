@@ -25,6 +25,9 @@ export interface LeaveRecord {
 
 interface LeaveHistoryTableProps {
   history: LeaveRecord[];
+  description?: string;
+  emptyTitle?: string;
+  emptyMessage?: string;
 }
 
 const statusConfig: Record<
@@ -73,7 +76,12 @@ const typeConfig: Record<string, { label: string; badgeClass: string }> = {
   },
 };
 
-export default function LeaveHistoryTable({ history }: LeaveHistoryTableProps) {
+export default function LeaveHistoryTable({
+  history,
+  description = "Overview of all your submitted leave applications",
+  emptyTitle = "No leave requests found",
+  emptyMessage = "You haven't submitted any leave applications yet. New requests will appear here.",
+}: LeaveHistoryTableProps) {
   return (
     <div className="space-y-3.5 w-full">
       {/* Header Section */}
@@ -84,7 +92,7 @@ export default function LeaveHistoryTable({ history }: LeaveHistoryTableProps) {
       Request History
     </h3>
     <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-      Overview of all your submitted leave applications
+      {description}
     </p>
   </div>
   <span className="self-start sm:self-auto shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200/50">
@@ -99,9 +107,9 @@ export default function LeaveHistoryTable({ history }: LeaveHistoryTableProps) {
             <div className="w-12 h-12 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-400 mb-3 shadow-inner">
               <Inbox className="w-6 h-6 stroke-[1.5]" />
             </div>
-            <p className="text-sm font-semibold text-slate-700">No leave requests found</p>
+            <p className="text-sm font-semibold text-slate-700">{emptyTitle}</p>
             <p className="text-xs text-slate-400 max-w-xs mt-1">
-              You haven&apos;t submitted any leave applications yet. New requests will appear here.
+              {emptyMessage}
             </p>
           </div>
         ) : (

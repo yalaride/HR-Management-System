@@ -2,7 +2,7 @@
 
 import React from "react";
 import Swal from "sweetalert2";
-import { Calendar, CheckCircle2, Download, Eye, AlertCircle, Trash2, Loader2 } from "lucide-react";
+import { Calendar, CheckCircle2, Download, Eye, AlertCircle, Pencil, Trash2, Loader2 } from "lucide-react";
 import { downloadPayslipPdf, getPayslipReferenceId, PayslipRecord } from "./payslipPdf";
 
 export interface ExtendedPayslipRecord extends PayslipRecord {
@@ -35,11 +35,15 @@ interface PayslipListProps {
   showAdminControls?: boolean;
   showEmployeeColumn?: boolean; 
   showDetailedBreakdown?: boolean;
+  showAllowance?: boolean;
+  showStatus?: boolean;
   showVersion?: boolean;
   showPaymentDate?: boolean;
   showReference?: boolean;
   formatCurrency?: (amount: number) => string;
   companyDetails?: CompanyDetailsData | null; // Keep companyDetails in the prop definitions
+  /** When provided (admin), an edit button appears before View */
+  onEdit?: (slip: ExtendedPayslipRecord) => void;
   /** When provided (admin), a delete button appears next to Download */
   onDelete?: (slip: ExtendedPayslipRecord) => void;
   deletingId?: string | null;
@@ -75,11 +79,14 @@ export default function PayslipList({
   showAdminControls = false,
   showEmployeeColumn = true, 
   showDetailedBreakdown = false,
+  showAllowance = false,
+  showStatus = true,
   showVersion = false,
   showPaymentDate = false,
   showReference = false,
   formatCurrency,
   companyDetails = null,
+  onEdit,
   onDelete,
   deletingId = null,
 }: PayslipListProps): React.JSX.Element {
@@ -131,10 +138,12 @@ export default function PayslipList({
     }
   };
 
-  let totalColumns = 5; 
+  let totalColumns = 5;
   if (showEmployeeColumn) totalColumns += 1;
   if (showDetailedBreakdown) totalColumns += 3;
-  totalColumns += 1; 
+  if (showAllowance) totalColumns += 1;
+  if (!showStatus) totalColumns -= 1;
+  totalColumns += 1;
   if (showVersion) totalColumns += 1;
   if (showPaymentDate) totalColumns += 1;
   if (showReference) totalColumns += 1;
@@ -155,34 +164,37 @@ export default function PayslipList({
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
+        <table className="w-full table-fixed border-collapse text-left">
           <thead>
             <tr className="table-head">
-              {showEmployeeColumn && <th className="px-6 py-4">Employee</th>}
-              <th className="px-6 py-4">Pay Period</th>
-              <th className="px-6 py-4 text-right">Basic Salary</th>
+              {showEmployeeColumn && <th className="px-4 py-4 text-left tracking-wide">Employee</th>}
+              <th className="px-4 py-4 text-left tracking-wide">Pay Period</th>
+              <th className="px-4 py-4 text-center tracking-wide">Basic Salary</th>
               
               {showDetailedBreakdown && (
                 <>
-                  <th className="px-6 py-4 text-right text-emerald-600">Allowances</th>
-                  <th className="px-6 py-4 text-right text-brand-accent">Bonus</th>
-                  <th className="px-6 py-4 text-right text-rose-600">Deductions</th>
+                  <th className="px-4 py-4 text-center tracking-wide text-emerald-600">Allowances</th>
+                  <th className="px-4 py-4 text-center tracking-wide text-brand-accent">Bonus</th>
+                  <th className="px-4 py-4 text-center tracking-wide text-rose-600">Deductions</th>
                 </>
               )}
-              <th className="px-6 py-4 text-right text-rose-600">Tax</th>
+              <th className="px-4 py-4 text-center tracking-wide text-rose-600">Tax</th>
+              {showAllowance && (
+                <th className="px-4 py-4 text-center tracking-wide text-emerald-600">Allowance</th>
+              )}
               
-              <th className="px-6 py-4 text-right">Net Take-Home</th>
+              <th className="px-4 py-4 text-center tracking-wide">Net Take-Home</th>
               {showPaymentDate && (
-                <th className="px-6 py-4 text-center">Payment Date</th>
+                <th className="px-4 py-4 text-center tracking-wide">Payment Date</th>
               )}
               {showReference && (
-                <th className="px-6 py-4 text-center">Reference</th>
+                <th className="px-4 py-4 text-center tracking-wide">Reference</th>
               )}
               {showVersion && (
-                <th className="px-6 py-4 text-center">Version</th>
+                <th className="px-4 py-4 text-center tracking-wide">Version</th>
               )}
-              <th className="px-6 py-4 text-center">Status</th>
-              <th className="px-6 py-4 text-right">Action</th>
+              {showStatus && <th className="px-4 py-4 text-center tracking-wide">Status</th>}
+              <th className="px-4 py-4 text-center tracking-wide">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line-subtle text-content-secondary text-xs">
@@ -266,32 +278,32 @@ export default function PayslipList({
                       </td>
                     )}
 
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-4">
                       <span className="font-semibold text-content-main flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5 text-content-muted" />
                         {slip.period}
                       </span>
                     </td>
 
-                    <td className="px-6 py-4 text-right font-semibold text-content-secondary">
+                    <td className="px-4 py-4 text-center font-semibold text-content-secondary whitespace-nowrap">
                       {formatCurrency ? formatCurrency(slip.basicSalary) : slip.basicSalary}
                     </td>
 
                     {showDetailedBreakdown && (
                       <>
-                        <td className="px-6 py-4 text-right font-semibold text-emerald-600">
+                        <td className="px-4 py-4 text-center font-semibold text-emerald-600 whitespace-nowrap">
                           {formatCurrency ? formatCurrency(slip.allowances || 0) : (slip.allowances || 0)}
                         </td>
-                        <td className="px-6 py-4 text-right font-semibold text-brand-accent">
+                        <td className="px-4 py-4 text-center font-semibold text-brand-accent whitespace-nowrap">
                           {formatCurrency ? formatCurrency(slip.bonus || 0) : (slip.bonus || 0)}
                         </td>
-                        <td className="px-6 py-4 text-right font-semibold text-rose-600">
+                        <td className="px-4 py-4 text-center font-semibold text-rose-600 whitespace-nowrap">
                           -{formatCurrency ? formatCurrency(slip.deductions || 0) : (slip.deductions || 0)}
                         </td>
                       </>
                     )}
 
-                    <td className="px-6 py-4 text-right font-semibold">
+                    <td className="px-4 py-4 text-center font-semibold whitespace-nowrap">
                       {(slip.tax || 0) <= 0 ? (
                         <span className="text-content-muted">—</span>
                       ) : slip.taxMode === "add" ? (
@@ -305,20 +317,30 @@ export default function PayslipList({
                       )}
                     </td>
 
-                    <td className="px-6 py-4 text-right font-extrabold text-content-main">
+                    {showAllowance && (
+                      <td className="px-4 py-4 text-center font-semibold text-emerald-600 whitespace-nowrap">
+                        {(slip.allowances || 0) > 0
+                          ? formatCurrency
+                            ? formatCurrency(slip.allowances || 0)
+                            : slip.allowances
+                          : <span className="text-content-muted">—</span>}
+                      </td>
+                    )}
+
+                    <td className="px-4 py-4 text-center font-extrabold text-content-main whitespace-nowrap">
                       <span className="text-brand-accent">
                         {formatCurrency ? formatCurrency(slip.netPay) : slip.netPay}
                       </span>
                     </td>
 
                     {showPaymentDate && (
-                      <td className="px-6 py-4 text-center font-semibold text-content-secondary">
+                      <td className="px-4 py-4 text-center font-semibold text-content-secondary">
                         {formatPaymentDate(slip.paymentDate)}
                       </td>
                     )}
 
                     {showReference && (
-                      <td className="px-6 py-4 text-center">
+                      <td className="px-4 py-4 text-center">
                         <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-surface-main border border-line-subtle font-mono text-[10px] font-bold text-content-main tracking-wide">
                           {getPayslipReferenceId(slip._id)}
                         </span>
@@ -326,7 +348,7 @@ export default function PayslipList({
                     )}
 
                     {showVersion && (
-                      <td className="px-6 py-4 text-center">
+                      <td className="px-4 py-4 text-center">
                         {String(slip.version ?? slip.Version ?? "").trim() ? (
                           <span className="font-bold text-content-secondary">
                             {String(slip.version ?? slip.Version)}
@@ -337,60 +359,68 @@ export default function PayslipList({
                       </td>
                     )}
 
-                    <td className="px-6 py-4 text-center">
-                      <div className="inline-flex items-center justify-center">
-                        {slip.status === "Suspended" ? (
-                          <span className="status-pill bg-rose-50 text-rose-700 border-rose-100">
-                            <AlertCircle className="w-3 h-3 text-rose-500" />
-                            Void
-                          </span>
-                        ) : (
-                          <span className="status-pill bg-emerald-50 text-emerald-700 border-emerald-100">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                            Paid
-                          </span>
-                        )}
-                      </div>
-                    </td>
+                    {showStatus && (
+                      <td className="px-4 py-4 text-center">
+                        <div className="inline-flex items-center justify-center">
+                          {slip.status === "Suspended" ? (
+                            <span className="status-pill bg-rose-50 text-rose-700 border-rose-100">
+                              <AlertCircle className="w-3 h-3 text-rose-500" />
+                              Void
+                            </span>
+                          ) : (
+                            <span className="status-pill bg-emerald-50 text-emerald-700 border-emerald-100">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                              Paid
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    )}
 
-                    <td className="px-6 py-4 text-right">
-                      <div className="inline-flex items-center justify-end gap-1.5">
+                    <td className="px-4 py-4 text-center">
+                      <div className="inline-flex items-center justify-center gap-1.5">
+                        {onEdit && (
+                          <button
+                            type="button"
+                            onClick={() => onEdit(slip)}
+                            disabled={isCurrentlyDeleting || isCurrentlyDownloading || isCurrentlyOpening}
+                            aria-label="Edit payslip"
+                            title="Edit"
+                            className="btn-table-download !px-2 !py-2 bg-surface-card hover:bg-surface-main text-content-main border-line-subtle cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
+                          type="button"
                           onClick={() => handlePayslip(slip, "view")}
                           disabled={isCurrentlyDownloading || isCurrentlyDeleting || isCurrentlyOpening}
-                          className="btn-table-download bg-surface-card hover:bg-surface-main text-content-main border-line-subtle cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          aria-label="View payslip"
+                          title="View"
+                          className="btn-table-download !px-2 !py-2 bg-surface-card hover:bg-surface-main text-content-main border-line-subtle cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           {isCurrentlyOpening ? (
-                            <>
-                              <div className="w-3.5 h-3.5 border-2 border-content-muted border-t-transparent rounded-full animate-spin" />
-                              <span>Opening...</span>
-                            </>
+                            <div className="w-3.5 h-3.5 border-2 border-content-muted border-t-transparent rounded-full animate-spin" />
                           ) : (
-                            <>
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>View</span>
-                            </>
+                            <Eye className="w-3.5 h-3.5" />
                           )}
                         </button>
                         <button
+                          type="button"
                           onClick={() => handlePayslip(slip, "download")}
                           disabled={isCurrentlyDownloading || isCurrentlyDeleting || isCurrentlyOpening}
-                          className={`btn-table-download ${
+                          aria-label="Download payslip"
+                          title="Download"
+                          className={`btn-table-download !px-2 !py-2 ${
                             isCurrentlyDownloading
                               ? "bg-surface-main text-content-muted border-line-subtle cursor-not-allowed"
                               : "bg-brand-subtle hover:bg-brand-accent hover:text-white text-brand-accent border-brand-subtle cursor-pointer"
                           }`}
                         >
                           {isCurrentlyDownloading ? (
-                            <>
-                              <div className="w-3.5 h-3.5 border-2 border-content-muted border-t-transparent rounded-full animate-spin" />
-                              <span>Compiling...</span>
-                            </>
+                            <div className="w-3.5 h-3.5 border-2 border-content-muted border-t-transparent rounded-full animate-spin" />
                           ) : (
-                            <>
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Download</span>
-                            </>
+                            <Download className="w-3.5 h-3.5" />
                           )}
                         </button>
 

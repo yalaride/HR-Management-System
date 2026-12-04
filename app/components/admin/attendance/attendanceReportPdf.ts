@@ -125,5 +125,6 @@ export async function downloadAttendanceReport(input: AttendancePdfInput) {
   });
 
   const safeName = input.employeeName.replace(/[^\w.-]+/g, "-");
-  doc.save(`${safeName}-attendance.pdf`);
+  const range = `${input.report.from}-to-${input.report.to}`;
+  doc.save(`${safeName}-attendance-${range}.pdf`);
 }
