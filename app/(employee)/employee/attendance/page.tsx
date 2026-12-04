@@ -37,26 +37,25 @@ function formatElapsed(ms: number): string {
 }
 
 function useSessionElapsed(checkIn?: string | null, checkOut?: string | null): string {
-  const [label, setLabel] = useState("00:00:00");
+  const start = checkIn ? new Date(checkIn).getTime() : NaN;
+  const fixedEnd = checkOut ? new Date(checkOut).getTime() : NaN;
+  const running = Boolean(checkIn) && !Number.isNaN(start) && Number.isNaN(fixedEnd);
+  const [live, setLive] = useState("00:00:00");
 
   useEffect(() => {
-    const start = checkIn ? new Date(checkIn).getTime() : NaN;
-    if (!checkIn || Number.isNaN(start)) {
-      setLabel("00:00:00");
-      return;
-    }
-    const fixedEnd = checkOut ? new Date(checkOut).getTime() : NaN;
-    const tick = () => {
-      const end = Number.isNaN(fixedEnd) ? Date.now() : fixedEnd;
-      setLabel(formatElapsed(end - start));
+    if (!running) return;
+    const tick = () => setLive(formatElapsed(Date.now() - start));
+    const immediate = window.setTimeout(tick, 0);
+    const timer = window.setInterval(tick, 1000);
+    return () => {
+      window.clearTimeout(immediate);
+      window.clearInterval(timer);
     };
-    tick();
-    if (!Number.isNaN(fixedEnd)) return;
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [checkIn, checkOut]);
+  }, [running, start]);
 
-  return label;
+  if (!checkIn || Number.isNaN(start)) return "00:00:00";
+  if (!Number.isNaN(fixedEnd)) return formatElapsed(fixedEnd - start);
+  return live;
 }
 
 export default function EmployeeAttendancePage() {

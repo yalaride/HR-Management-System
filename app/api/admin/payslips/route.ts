@@ -6,6 +6,7 @@ import CompanyDetails from "@/modals/CompanyDetails";
 import { getSessionUser } from "@/lib/auth";
 import { getPayableHoursForMonth } from "@/lib/attendance-service";
 import { isDeskUser } from "@/lib/desk-mode";
+import { payslipBranding } from "@/lib/payslip-branding";
 
 // TypeScript interfaces to ensure correct type resolution from lean queries
 interface IEmployee {
@@ -125,7 +126,7 @@ export async function GET(request: Request) {
         }
       }
 
-      const companyDetails = (await CompanyDetails.findOne().lean()) as ICompanyDetails | null;
+      const companyDetails = payslipBranding(await CompanyDetails.findOne().lean());
       return NextResponse.json({ payslip, companyDetails }, { status: 200 });
     }
 
@@ -144,7 +145,7 @@ export async function GET(request: Request) {
       .sort({ createdAt: -1 })
       .lean();
 
-    const companyDetails = (await CompanyDetails.findOne().lean()) as ICompanyDetails | null;
+    const companyDetails = payslipBranding(await CompanyDetails.findOne().lean());
 
     return NextResponse.json({ payslips, companyDetails }, { status: 200 });
   } catch (error) {

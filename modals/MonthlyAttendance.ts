@@ -31,6 +31,7 @@ const MonthlyAttendanceSchema = new Schema<IMonthlyAttendance>(
 
 // Ensure there is only one unique monthly record per user per month
 MonthlyAttendanceSchema.index({ userId: 1, year: 1, month: 1 }, { unique: true });
+MonthlyAttendanceSchema.index({ year: 1, month: 1 });
 
 export const MonthlyAttendance: Model<IMonthlyAttendance> = 
   mongoose.models.MonthlyAttendance || mongoose.model<IMonthlyAttendance>("MonthlyAttendance", MonthlyAttendanceSchema);

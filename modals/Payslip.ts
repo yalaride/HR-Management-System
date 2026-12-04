@@ -18,6 +18,9 @@ const PayslipSchema = new Schema({
   version: { type: String, default: "v1" }, // New version field added
 }, { timestamps: true });
 
+PayslipSchema.index({ createdAt: -1 });
+PayslipSchema.index({ employeeId: 1, status: 1, createdAt: -1 });
+
 if (models.Payslip && !models.Payslip.schema.path("tax")) {
   delete models.Payslip;
 }

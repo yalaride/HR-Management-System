@@ -101,7 +101,7 @@ function hexToRgb(hex: string): [number, number, number] {
 /** Fetch a remote image and return a data-URL suitable for jsPDF.addImage. */
 async function loadImageDataUrl(url: string): Promise<{ dataUrl: string; format: string } | null> {
   try {
-    const res = await fetch(url, { cache: "no-store" });
+    const res = await fetch(url);
     if (!res.ok) return null;
 
     const blob = await res.blob();
@@ -167,6 +167,40 @@ export function isPayslipReferenceQuery(query: string): boolean {
 
 type JsPdfDoc = import("jspdf").jsPDF;
 
+const preparedLogos = new Map<string, string>();
+const preparedPdfs = new Map<string, { blob: Blob; filename: string }>();
+
+export function prefetchPayslipEngine(): void {
+  void import("jspdf");
+}
+
+function logoCacheKey(url: string, adjust: ReturnType<typeof parsePayslipLogoAdjust>): string {
+  return `${url}|${adjust.scale}|${adjust.offsetX}|${adjust.offsetY}`;
+}
+
+async function prepareLogo(url: string, adjust: ReturnType<typeof parsePayslipLogoAdjust>): Promise<{ dataUrl: string; format: string } | null> {
+  if (!url) return null;
+  const key = logoCacheKey(url, adjust);
+  const cached = preparedLogos.get(key);
+  if (cached) return { dataUrl: cached, format: "PNG" };
+
+  const adjusted = await renderAdjustedPayslipLogo(
+    url,
+    adjust,
+    PAYSLIP_LOGO_PDF_RENDER_PX.width,
+    PAYSLIP_LOGO_PDF_RENDER_PX.height
+  );
+  if (adjusted) {
+    preparedLogos.set(key, adjusted);
+    return { dataUrl: adjusted, format: "PNG" };
+  }
+
+  const raw = await loadImageDataUrl(url);
+  if (!raw) return null;
+  preparedLogos.set(key, raw.dataUrl);
+  return raw;
+}
+
 function formatPdfAmount(
   formatCurrency: (amount: number) => string,
   amount: number,
@@ -206,9 +240,85 @@ export async function downloadPayslipPdf({
   mode?: "download" | "view";
   preview?: Window | null;
 }) {
-  const { jsPDF } = await import("jspdf");
+  const logoAdjust = parsePayslipLogoAdjust({
+    scale: companyDetails?.companyLogoScale,
+    offsetX: companyDetails?.companyLogoOffsetX,
+    offsetY: companyDetails?.companyLogoOffsetY,
+  });
+  const refId = getPayslipReferenceId(slip._id);
+  const cleanFileName = `Payslip_${employeeName.replace(/\s+/g, "_")}_${slip.period.replace(/\s+/g, "_")}_${refId}.pdf`;
+  const cacheKey = [
+    slip._id,
+    slip.period,
+    slip.basicSalary,
+    slip.allowances || 0,
+    slip.bonus || 0,
+    slip.deductions || 0,
+    slip.tax || 0,
+    slip.taxMode || "deduct",
+    slip.netPay,
+    slip.paymentDate || "",
+    slip.paymentMethod || "",
+    employeeName,
+    employeeRole,
+    companyDetails?.companyName || "",
+    companyDetails?.location || "",
+    companyDetails?.email || "",
+    companyDetails?.phone || "",
+    companyDetails?.brandAccent || companyDetails?.brand_accent || "",
+    companyDetails?.companyLogoUrl || "",
+    logoAdjust.scale,
+    logoAdjust.offsetX,
+    logoAdjust.offsetY,
+    new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" }),
+  ].join("|");
 
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  let prepared = preparedPdfs.get(cacheKey);
+  if (!prepared) {
+    const { jsPDF } = await import("jspdf");
+    const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const logoUrl = companyDetails?.companyLogoUrl?.trim() || "";
+    const logo = await prepareLogo(logoUrl, logoAdjust);
+    drawPayslip(doc, {
+      slip,
+      employeeName,
+      employeeRole,
+      formatCurrency,
+      companyDetails,
+      logo,
+      refId,
+    });
+    prepared = { blob: doc.output("blob"), filename: cleanFileName };
+    preparedPdfs.set(cacheKey, prepared);
+  }
+
+  const url = URL.createObjectURL(prepared.blob);
+  if (mode === "view") {
+    if (preview && !preview.closed) preview.location.href = url;
+    else window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = prepared.filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function drawPayslip(
+  doc: JsPdfDoc,
+  input: {
+    slip: PayslipRecord;
+    employeeName: string;
+    employeeRole: string;
+    formatCurrency: (amount: number) => string;
+    companyDetails?: PayslipCompanyDetails | null;
+    logo: { dataUrl: string; format: string } | null;
+    refId: string;
+  }
+) {
+  const { slip, employeeName, employeeRole, formatCurrency, companyDetails, logo, refId } = input;
 
   const pageW = 210;
   const marginL = 15;
@@ -230,14 +340,6 @@ export async function downloadPayslipPdf({
   const companyAddress = companyDetails?.location?.trim() || "Office Headquarters, Pakistan";
   const companyEmail = companyDetails?.email?.trim() || "hr@mail.yalaride.com";
   const companyPhone = companyDetails?.phone?.trim() || "";
-  const logoUrl = companyDetails?.companyLogoUrl?.trim() || "";
-  const logoAdjust = parsePayslipLogoAdjust({
-    scale: companyDetails?.companyLogoScale,
-    offsetX: companyDetails?.companyLogoOffsetX,
-    offsetY: companyDetails?.companyLogoOffsetY,
-  });
-
-  const refId = getPayslipReferenceId(slip._id);
   const paymentDate = formatPaymentDate(slip.paymentDate);
   const taxAmount = Math.max(0, slip.tax || 0);
   const taxIsAdded = slip.taxMode === "add" && taxAmount > 0;
@@ -245,17 +347,6 @@ export async function downloadPayslipPdf({
   const grossEarnings =
     slip.basicSalary + (slip.allowances || 0) + (slip.bonus || 0) + (taxIsAdded ? taxAmount : 0);
   const grossDeductions = (slip.deductions || 0) + (taxIsDeducted ? taxAmount : 0);
-
-  const logoImg = logoUrl ? await loadImageDataUrl(logoUrl) : null;
-  const adjustedLogoDataUrl =
-    logoUrl && logoImg
-      ? await renderAdjustedPayslipLogo(
-          logoUrl,
-          logoAdjust,
-          PAYSLIP_LOGO_PDF_RENDER_PX.width,
-          PAYSLIP_LOGO_PDF_RENDER_PX.height
-        )
-      : null;
 
   // Header — light surface + brand accent stripe (SyncUp theme)
   doc.setFillColor(primary[0], primary[1], primary[2]);
@@ -265,13 +356,11 @@ export async function downloadPayslipPdf({
   const headerLeftX = marginL;
   let headerTextY = y;
 
-  if (logoImg) {
+  if (logo) {
     try {
       const logoH = PAYSLIP_LOGO_FRAME_MM.height;
       const logoW = PAYSLIP_LOGO_FRAME_MM.width;
-      const logoData = adjustedLogoDataUrl || logoImg.dataUrl;
-      const logoFormat = adjustedLogoDataUrl ? "PNG" : logoImg.format;
-      doc.addImage(logoData, logoFormat, headerLeftX, y - 4, logoW, logoH);
+      doc.addImage(logo.dataUrl, logo.format, headerLeftX, y - 4, logoW, logoH);
       headerTextY = y + logoH + 1;
     } catch {
       doc.setFont("helvetica", "bold");
@@ -614,16 +703,4 @@ export async function downloadPayslipPdf({
     marginL + 42,
     footerY + 4
   );
-
-  const cleanFileName = `Payslip_${employeeName.replace(/\s+/g, "_")}_${slip.period.replace(/\s+/g, "_")}_${refId}.pdf`;
-  if (mode === "view") {
-    const url = String(doc.output("bloburl"));
-    if (preview && !preview.closed) {
-      preview.location.href = url;
-    } else {
-      window.open(url, "_blank", "noopener,noreferrer");
-    }
-    return;
-  }
-  doc.save(cleanFileName);
 }

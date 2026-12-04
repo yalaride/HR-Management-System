@@ -142,7 +142,6 @@ export async function listFormattedLeaves(userIds?: string[]): Promise<Formatted
     const isUnpaid = rawType.includes("UNPAID");
     const isMonthly = rawType === "FULL" || rawType === "HALF" || rawType === "URGENT" || rawType === "EXTRA_PAID";
     const startDate = formatDateString(leave.startDate);
-    const endDate = formatDateString(leave.endDate);
     const usage = isMonthly ? monthUsage(quotaByUser.get(leaveUserId) || [], monthKey(startDate)) : null;
 
     let totalLeaves = 0;

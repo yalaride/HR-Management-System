@@ -4,7 +4,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { TrendingUp, ChevronDown, Lock, Edit2, Trash2 } from "lucide-react";
 import Swal from "sweetalert2";
 import RetroLogModal from "./RetroLogModal";
-import { downloadAttendanceReport } from "./attendanceReportPdf";
+import { downloadAttendanceReport, prefetchAttendancePdf } from "./attendanceReportPdf";
 import { formatMinutes, type AttendanceReport } from "@/lib/attendance-report";
 
 function karachiMonthLabel(offsetMonths: number): string {
@@ -68,16 +68,6 @@ interface HistoryProps {
   shiftEnd?: string;
   canDelete?: boolean;
   showHourNotes?: boolean;
-}
-
-/** Converts "HH:MM" 24-hour time string to 12-hour AM/PM format */
-function formatTo12Hour(timeStr: string): string {
-  if (!timeStr) return "";
-  const [h, m] = timeStr.split(":").map(Number);
-  if (isNaN(h) || isNaN(m)) return timeStr;
-  const period = h >= 12 ? "PM" : "AM";
-  const hour12 = h % 12 || 12;
-  return `${String(hour12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${period}`;
 }
 
 function karachiToday(): string {
@@ -178,11 +168,11 @@ export default function HistoryAnalytics({
   const selectedEmp = employees.find((e) => e.userId === selectedEmployeeId);
   const today = karachiToday();
   const joinDate = toKarachiDate(selectedEmp?.joinDate) || employeeProfile.joinDate;
+  const clampedFrom = period === "custom" && joinDate && rangeFrom && rangeFrom < joinDate ? joinDate : rangeFrom;
 
-  useEffect(() => {
-    if (period !== "custom" || !joinDate) return;
-    if (rangeFrom && rangeFrom < joinDate) setRangeFrom(joinDate);
-  }, [joinDate, period, rangeFrom]);
+  React.useEffect(() => {
+    prefetchAttendancePdf();
+  }, []);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -207,13 +197,13 @@ export default function HistoryAnalytics({
       await Promise.resolve();
       if (!isMounted) return;
 
-      const requestKey = `${selectedEmployeeId}:${period}:${rangeFrom}:${rangeTo}`;
+      const requestKey = `${selectedEmployeeId}:${period}:${clampedFrom}:${rangeTo}`;
       if (loadedKey.current !== requestKey) setIsLoading(true);
       try {
         const params = new URLSearchParams({ userId: selectedEmployeeId, period });
         if (period === "custom") {
-          if (!rangeFrom || !rangeTo) return;
-          params.set("from", rangeFrom);
+          if (!clampedFrom || !rangeTo) return;
+          params.set("from", clampedFrom);
           params.set("to", rangeTo);
         }
         const res = await fetch(`/api/admin/employee-attendance?${params.toString()}`);
@@ -246,7 +236,7 @@ export default function HistoryAnalytics({
     return () => {
       isMounted = false;
     };
-  }, [selectedEmployeeId, period, refreshCounter, rangeFrom, rangeTo]);
+  }, [selectedEmployeeId, period, refreshCounter, clampedFrom, rangeTo]);
 
   useEffect(() => {
     if (!hasLastMonth && period === "last-month") onPeriodChange("this-month");
@@ -527,7 +517,7 @@ export default function HistoryAnalytics({
                     <span className="block text-[10px] font-bold uppercase tracking-wider text-content-muted">From</span>
                     <input
                       type="date"
-                      value={rangeFrom}
+                      value={clampedFrom}
                       min={joinDate || undefined}
                       max={rangeTo || today}
                       onChange={(event) => {
@@ -545,12 +535,12 @@ export default function HistoryAnalytics({
                     <input
                       type="date"
                       value={rangeTo}
-                      min={rangeFrom || joinDate || undefined}
+                      min={clampedFrom || joinDate || undefined}
                       max={today}
                       onChange={(event) => {
                         const next = event.target.value;
                         if (!next || next > today) return;
-                        if (rangeFrom && next < rangeFrom) return;
+                        if (clampedFrom && next < clampedFrom) return;
                         setRangeTo(next);
                       }}
                       className="w-full rounded-xl border border-line-subtle bg-white px-2 py-2 text-xs font-semibold text-content-main"

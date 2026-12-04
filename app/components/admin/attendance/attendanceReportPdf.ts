@@ -1,6 +1,10 @@
 import type { AttendanceReport } from "@/lib/attendance-report";
 import { formatMinutes } from "@/lib/attendance-report";
 
+export function prefetchAttendancePdf(): void {
+  void import("jspdf");
+}
+
 interface AttendancePdfInput {
   employeeName: string;
   designation: string;

@@ -193,11 +193,9 @@ export async function getDayAttendanceSheet(date: string, options: DaySheetOptio
     employeeQuery.department = options.department;
   }
 
-  const employeeFind = Employee.find(employeeQuery);
-  if (options.scope === "head") {
-    // Heads must never receive payroll data
-    employeeFind.select("userId name designation department employeeId profilePhotoUrl status joinDate");
-  }
+  const employeeFind = Employee.find(employeeQuery).select(
+    "userId name designation department employeeId profilePhotoUrl profilePhotoURL profilePicture image status joinDate shiftTime"
+  );
 
   const dayStart = new Date(`${date}T00:00:00.000Z`);
   const dayEnd = new Date(`${date}T23:59:59.999Z`);
@@ -250,7 +248,14 @@ export async function getDayAttendanceSheet(date: string, options: DaySheetOptio
     logs: cleanedLogs,
     monthlyRecords,
     shiftTimeLabel,
-    companySettings: settings,
+    companySettings:
+      options.scope === "head"
+        ? {
+            shiftStart: settings?.shiftStart || "09:00",
+            shiftEnd: settings?.shiftEnd || "17:00",
+            gracePeriod: typeof settings?.gracePeriod === "number" ? settings.gracePeriod : 15,
+          }
+        : settings,
     holiday: holiday ? { title: holiday.title, startDate: holiday.startDate, endDate: holiday.endDate } : null,
     leaves: visibleLeaves.map((leave) => ({
       userId: String(leave.userId || ""),
@@ -267,7 +272,6 @@ export async function getUserAttendanceHistory(
   range?: { from?: string | null; to?: string | null }
 ) {
   await dbConnect();
-  await getActiveSettings();
 
   const todayStr = getKarachiDateString();
   const [currentYear, currentMonth] = todayStr.split("-").map((n) => parseInt(n, 10));
@@ -297,6 +301,8 @@ export async function getUserAttendanceHistory(
     }
     const lastMonthStr = String(lastMonth).padStart(2, "0");
     query.date = { $gte: `${lastYear}-${lastMonthStr}-01`, $lte: `${lastYear}-${lastMonthStr}-31` };
+  } else if (period === "all" || !period) {
+    query.date = { $gte: `${currentYear}-01-01`, $lte: todayStr };
   }
 
   const logs = await Attendance.find(query).sort({ date: -1 }).lean();

@@ -204,17 +204,20 @@ export const LeaveTable: React.FC<LeaveTableProps> = ({
                 </td>
 
                 {/* Reason Column */}
-                <td className="table-cell max-w-xs">
-                  <button
-                    onClick={() => onSelect(leave)}
-                    className="flex items-start gap-1.5 text-content-secondary text-left hover:text-brand-accent group transition duration-150"
-                    title="Click to view full details"
-                  >
-                    <FileText className="w-4 h-4 text-content-muted group-hover:text-brand-accent/80 shrink-0 mt-0.5" />
-                    <span className="truncate block font-medium underline decoration-dotted underline-offset-2">
-                      {leave.reason || "No reason provided"}
-                    </span>
-                  </button>
+                <td className="table-cell">
+                  <div className="grid grid-cols-[minmax(0,16rem)]">
+                    <button
+                      type="button"
+                      onClick={() => onSelect(leave)}
+                      title={leave.reason || "No reason provided"}
+                      className="flex min-w-0 items-center gap-1.5 text-left text-content-secondary hover:text-brand-accent group transition duration-150"
+                    >
+                      <FileText className="w-4 h-4 shrink-0 text-content-muted group-hover:text-brand-accent/80" />
+                      <span className="truncate font-medium underline decoration-dotted underline-offset-2">
+                        {leave.reason || "No reason provided"}
+                      </span>
+                    </button>
+                  </div>
                 </td>
 
                 {/* Status Column */}

@@ -100,31 +100,35 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const settings = await getActiveSettings();
+    const settingsPromise = getActiveSettings();
     const todayDateStr = getLocalDateString();
     const now = new Date();
     const zonedNow = getZonedParts(now);
     const currentYear = zonedNow.year;
     const currentMonth = zonedNow.month;
 
-    // Lock past months
-    await MonthlyAttendance.updateMany(
-      {
+    const [settings, history, monthHistory, monthlyRecord] = await Promise.all([
+      settingsPromise,
+      Attendance.find({ userId }).sort({ date: -1 }).limit(30).lean().then((rows) => stripInvalidCheckouts(rows)),
+      getUserAttendanceHistory(userId, "this-month"),
+      MonthlyAttendance.findOne({
         userId,
-        $or: [
-          { year: { $lt: currentYear } },
-          { year: currentYear, month: { $lt: currentMonth } }
-        ],
-        isLocked: false
-      },
-      { $set: { isLocked: true } }
-    );
-
-    const history = await stripInvalidCheckouts(
-      await Attendance.find({ userId }).sort({ date: -1 }).limit(30).lean()
-    );
+        year: currentYear,
+        month: currentMonth,
+      }).lean() as Promise<MonthlyAttendanceLean | null>,
+      MonthlyAttendance.updateMany(
+        {
+          userId,
+          $or: [
+            { year: { $lt: currentYear } },
+            { year: currentYear, month: { $lt: currentMonth } },
+          ],
+          isLocked: false,
+        },
+        { $set: { isLocked: true } }
+      ),
+    ]);
     const todayRecord = history.find((row) => row.date === todayDateStr) ?? null;
-    const monthHistory = await getUserAttendanceHistory(userId, "this-month");
     const recentDays = [...monthHistory.report.days].reverse().map((day) => ({
       date: day.date,
       checkIn: day.checkIn,
@@ -141,12 +145,6 @@ export async function GET() {
                 ? "Absent"
                 : day.arrival,
     }));
-
-    const monthlyRecord = (await MonthlyAttendance.findOne({
-      userId,
-      year: currentYear,
-      month: currentMonth
-    }).lean()) as MonthlyAttendanceLean | null;
 
     const monthlyStats = monthlyRecord
       ? {

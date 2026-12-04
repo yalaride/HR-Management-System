@@ -5,6 +5,7 @@ import { Payslip } from "@/modals/Payslip";
 import { Employee } from "@/modals/Employee";
 import { getSessionUser } from "@/lib/auth";
 import { isDeskUser } from "@/lib/desk-mode";
+import { payslipBranding } from "@/lib/payslip-branding";
 
 // Returns fresh payslip + company details for PDF generation.
 
@@ -50,7 +51,7 @@ export async function GET(
       }
     }
 
-    const companyDetails = await CompanyDetails.findOne().lean();
+    const companyDetails = payslipBranding(await CompanyDetails.findOne().lean());
 
     return NextResponse.json({ payslip, companyDetails }, { status: 200 });
   } catch (error) {
@@ -148,12 +149,12 @@ export async function PATCH(
         jobTitle?: string;
         role?: string;
       } | null>();
-    const employeeName = employee
-      ? employee.name || `${employee.firstName || ""} ${employee.lastName || ""}`.trim() || existing.employeeName
-      : existing.employeeName;
-    const employeeRole = employee
-      ? employee.designation || employee.jobTitle || employee.role || existing.employeeRole
-      : existing.employeeRole;
+    if (!employee) {
+      return NextResponse.json({ error: "Employee record not found" }, { status: 400 });
+    }
+    const employeeName =
+      employee.name || `${employee.firstName || ""} ${employee.lastName || ""}`.trim() || existing.employeeName;
+    const employeeRole = employee.designation || employee.jobTitle || employee.role || existing.employeeRole;
 
     existing.employeeId = body.employeeId;
     existing.employeeName = employeeName;

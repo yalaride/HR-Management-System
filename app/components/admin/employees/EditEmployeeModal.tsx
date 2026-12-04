@@ -100,6 +100,7 @@ export default function EditEmployeeModal({
   const [isDurationOpen, setIsDurationOpen] = useState(false);
   const [isExtensionOpen, setIsExtensionOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [reviewNow, setReviewNow] = useState<number | null>(null);
 
   // Refs for outside click tracking
   const deptRef = useRef<HTMLDivElement>(null);
@@ -129,6 +130,11 @@ export default function EditEmployeeModal({
   // Sync state from props when modal opens or employee changes
   const [prevEmployee, setPrevEmployee] = useState<Employee | null>(null);
   const [prevIsOpen, setPrevIsOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setReviewNow(Date.now()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   if (employee !== prevEmployee || isOpen !== prevIsOpen) {
     setPrevEmployee(employee);
@@ -216,14 +222,14 @@ export default function EditEmployeeModal({
   const isDueReview = Boolean(
     isEligibleForReview &&
       ((employee?.reviewStatus === "Due Review" && !scheduleChanged) ||
-        (reviewEndDate && reviewEndDate.getTime() <= Date.now()))
+        (reviewNow !== null && reviewEndDate && reviewEndDate.getTime() <= reviewNow))
   );
 
   const expectedEndDate = useMemo(() => {
     if (!isEligibleForReview || !calculatedEndDate) return null;
     if (reviewAction === "EXTEND" && isDueReview) {
       const extendBase = storedEndDate ?? calculatedEndDate;
-      const base = extendBase.getTime() < Date.now() ? new Date() : extendBase;
+      const base = reviewNow !== null && extendBase.getTime() < reviewNow ? new Date(reviewNow) : extendBase;
       return addCalendarMonths(base, extendMonths);
     }
     return calculatedEndDate;
@@ -233,6 +239,7 @@ export default function EditEmployeeModal({
     isDueReview,
     isEligibleForReview,
     reviewAction,
+    reviewNow,
     storedEndDate,
   ]);
 

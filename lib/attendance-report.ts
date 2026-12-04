@@ -78,15 +78,38 @@ function weekdayIndex(iso: string): number {
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
 }
 
+const karachiPartsFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Karachi",
+  hour: "numeric",
+  minute: "numeric",
+  second: "numeric",
+  hour12: false,
+});
+
+const karachiClockFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Karachi",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+
+function readKarachiTime(date: Date): { hour: number; minute: number; second: number } {
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  for (const part of karachiPartsFormat.formatToParts(date)) {
+    if (part.type === "hour") hour = Number(part.value) % 24;
+    else if (part.type === "minute") minute = Number(part.value);
+    else if (part.type === "second") second = Number(part.value);
+  }
+  return { hour, minute, second };
+}
+
 function karachiPart(date: Date, type: "hour" | "minute" | "second"): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Karachi",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-    hour12: false,
-  }).formatToParts(date);
-  return Number(parts.find((part) => part.type === type)?.value || 0) % (type === "hour" ? 24 : 60);
+  const parts = readKarachiTime(date);
+  if (type === "hour") return parts.hour;
+  if (type === "minute") return parts.minute;
+  return parts.second;
 }
 
 function clockMinutes(value: string): number {
@@ -115,31 +138,15 @@ export function isShiftStartMarker(instant: Date, now: Date, shiftStart: string)
 }
 
 function karachiMinutes(date: Date): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Karachi",
-    hour: "numeric",
-    minute: "numeric",
-    hour12: false,
-  }).formatToParts(date);
-  let hours = 0;
-  let minutes = 0;
-  for (const part of parts) {
-    if (part.type === "hour") hours = Number(part.value) % 24;
-    if (part.type === "minute") minutes = Number(part.value);
-  }
-  return hours * 60 + minutes;
+  const parts = readKarachiTime(date);
+  return parts.hour * 60 + parts.minute;
 }
 
 function clock(value: Date | string | null | undefined): string {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Karachi",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  }).format(date);
+  return karachiClockFormat.format(date);
 }
 
 export function eachDate(start: string, end: string): string[] {

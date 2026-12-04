@@ -3,7 +3,7 @@
 import React from "react";
 import Swal from "sweetalert2";
 import { Calendar, CheckCircle2, Download, Eye, AlertCircle, Pencil, Trash2, Loader2 } from "lucide-react";
-import { downloadPayslipPdf, getPayslipReferenceId, PayslipRecord } from "./payslipPdf";
+import { downloadPayslipPdf, getPayslipReferenceId, prefetchPayslipEngine, PayslipRecord } from "./payslipPdf";
 
 export interface ExtendedPayslipRecord extends PayslipRecord {
   status?: string;
@@ -92,6 +92,12 @@ export default function PayslipList({
 }: PayslipListProps): React.JSX.Element {
   
   const [openingId, setOpeningId] = React.useState<string | null>(null);
+  const rememberedCompany = React.useRef<CompanyDetailsData | null>(companyDetails);
+
+  React.useEffect(() => {
+    prefetchPayslipEngine();
+    if (companyDetails) rememberedCompany.current = companyDetails;
+  }, [companyDetails]);
 
   const handlePayslip = async (slip: PayslipRecord, mode: "view" | "download") => {
     const preview = mode === "view" ? window.open("", "_blank") : null;
@@ -99,26 +105,33 @@ export default function PayslipList({
     if (mode === "download" && onDownloadStart) onDownloadStart(slip._id);
 
     try {
-      const res = await fetch(`/api/admin/payslips?id=${slip._id}`);
-      if (!res.ok) {
-        throw new Error(`Server returned status: ${res.status}`);
+      let source = slip;
+      let details = rememberedCompany.current;
+      const hasCompany = Boolean(details?.companyName || details?.companyLogoUrl || details?.email);
+      if (!hasCompany) {
+        const res = await fetch(`/api/admin/payslips?id=${slip._id}`);
+        if (!res.ok) throw new Error(`Server returned status: ${res.status}`);
+        const payload = await res.json();
+        source = payload.payslip || slip;
+        if (payload.companyDetails) {
+          details = payload.companyDetails;
+          rememberedCompany.current = payload.companyDetails;
+        }
       }
 
-      const { payslip: freshSlip, companyDetails: freshCompanyDetails } = await res.json();
-
-      const employeeObj = typeof freshSlip.employeeId === "object" && freshSlip.employeeId !== null
-        ? freshSlip.employeeId
+      const employeeObj = typeof source.employeeId === "object" && source.employeeId !== null
+        ? source.employeeId
         : null;
 
-      const employeeName = employeeObj?.name || freshSlip.employeeName || "Unknown Employee";
-      const employeeRole = employeeObj?.jobTitle || freshSlip.employeeRole || "No Specified Title";
+      const employeeName = employeeObj?.name || source.employeeName || "Unknown Employee";
+      const employeeRole = employeeObj?.jobTitle || source.employeeRole || "No Specified Title";
 
       await downloadPayslipPdf({
-        slip: freshSlip,
+        slip: source,
         employeeName,
         employeeRole,
         formatCurrency,
-        companyDetails: freshCompanyDetails || companyDetails,
+        companyDetails: details,
         mode,
         preview,
       });

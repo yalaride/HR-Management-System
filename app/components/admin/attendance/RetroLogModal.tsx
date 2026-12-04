@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { X, Calendar } from "lucide-react";
 
 interface RetroLogModalProps {
@@ -45,18 +45,23 @@ export default function RetroLogModal({
     status: initialData.status,
     allowWorkFromHome: initialData.allowWorkFromHome,
   });
-
-  useEffect(() => {
-    if (!isOpen) return;
-    setForm({
-      date: initialData.date,
-      checkIn: initialData.checkIn,
-      checkOut: initialData.checkOut,
-      status: initialData.status,
-      allowWorkFromHome: initialData.allowWorkFromHome,
-    });
-    setFormError(null);
-  }, [isOpen, initialData]);
+  const [seenOpenKey, setSeenOpenKey] = useState("");
+  const openKey = isOpen
+    ? `${initialData.date}|${initialData.checkIn}|${initialData.checkOut}|${initialData.status}|${initialData.allowWorkFromHome}`
+    : "";
+  if (openKey !== seenOpenKey) {
+    setSeenOpenKey(openKey);
+    if (isOpen) {
+      setForm({
+        date: initialData.date,
+        checkIn: initialData.checkIn,
+        checkOut: initialData.checkOut,
+        status: initialData.status,
+        allowWorkFromHome: initialData.allowWorkFromHome,
+      });
+      setFormError(null);
+    }
+  }
 
   const todayStr = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Karachi",
