@@ -6,6 +6,7 @@ import Swal from "sweetalert2";
 import { AlertCircle } from "lucide-react";
 
 import { LeaveRequest } from "@/lib/types";
+import { karachiToday, leaveOverlapsMonth, monthKey, monthLabel, shiftMonth } from "@/lib/monthly-leave";
 import { LeaveHeader } from "@/app/components/admin/leaves/LeaveHeader";
 import { LeaveFilters } from "@/app/components/admin/leaves/LeaveFilters";
 import { LeaveTable } from "@/app/components/admin/leaves/LeaveTable";
@@ -49,6 +50,7 @@ export default function AdminLeavesPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState<"All" | "Pending" | "Approved" | "Rejected">("All");
+  const [month, setMonth] = useState(() => monthKey(karachiToday()));
   
   // Modal State
   const [selectedLeave, setSelectedLeave] = useState<LeaveRequest | null>(null);
@@ -214,10 +216,29 @@ export default function AdminLeavesPage() {
         reason.toLowerCase().includes(search);
 
       const matchesTab = activeTab === "All" || leave.status === activeTab;
+      const matchesMonth = leaveOverlapsMonth(leave.startDate, leave.endDate, month);
 
-      return matchesSearch && matchesTab;
+      return matchesSearch && matchesTab && matchesMonth;
     });
-  }, [leaves, searchQuery, activeTab]);
+  }, [leaves, searchQuery, activeTab, month]);
+
+  const monthOptions = useMemo(() => {
+    const running = monthKey(karachiToday());
+    const months = new Set<string>([running, shiftMonth(running, -1), shiftMonth(running, 1)]);
+    leaves.forEach((leave) => {
+      const start = String(leave.startDate || "").slice(0, 7);
+      const end = String(leave.endDate || leave.startDate || "").slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(start)) months.add(start);
+      if (/^\d{4}-\d{2}$/.test(end)) months.add(end);
+    });
+    return [
+      { value: "All", label: "All months" },
+      ...[...months].sort((a, b) => b.localeCompare(a)).map((value) => ({
+        value,
+        label: value === running ? `${monthLabel(value)} · Now` : monthLabel(value),
+      })),
+    ];
+  }, [leaves]);
 
   return (
     <div className=" space-y-6 pb-12 w-full">
@@ -242,6 +263,9 @@ export default function AdminLeavesPage() {
           setActiveTab={setActiveTab} 
           count={filteredLeaves.length}
           loading={loading}
+          month={month}
+          setMonth={setMonth}
+          monthOptions={monthOptions}
         />
 
         {/* Content Table with internal overflow handling */}

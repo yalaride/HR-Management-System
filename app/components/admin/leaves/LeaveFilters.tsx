@@ -1,6 +1,7 @@
 // components/LeaveFilters.tsx
 import React from "react";
 import { Filter } from "lucide-react";
+import { FilterSelect } from "@/app/components/ui/FilterSelect";
 
 type TabType = "All" | "Pending" | "Approved" | "Rejected";
 
@@ -9,6 +10,9 @@ interface LeaveFiltersProps {
   setActiveTab: (tab: TabType) => void;
   count: number;
   loading: boolean;
+  month: string;
+  setMonth: (month: string) => void;
+  monthOptions: { value: string; label: string }[];
 }
 
 export const LeaveFilters: React.FC<LeaveFiltersProps> = ({
@@ -16,6 +20,9 @@ export const LeaveFilters: React.FC<LeaveFiltersProps> = ({
   setActiveTab,
   count,
   loading,
+  month,
+  setMonth,
+  monthOptions,
 }) => {
   const tabs: TabType[] = ["All", "Pending", "Approved", "Rejected"];
 
@@ -37,9 +44,18 @@ export const LeaveFilters: React.FC<LeaveFiltersProps> = ({
         ))}
       </div>
 
-      <div className="inline-flex items-center gap-1.5 text-content-secondary text-[11px] font-semibold">
-        <Filter className="w-3.5 h-3.5 text-content-muted" />
-        <span>Showing {loading ? "..." : count} leaves</span>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <FilterSelect
+          ariaLabel="Filter leaves by month"
+          options={monthOptions}
+          value={month}
+          onChange={setMonth}
+          className="min-w-40"
+        />
+        <div className="inline-flex items-center gap-1.5 text-content-secondary text-[11px] font-semibold">
+          <Filter className="w-3.5 h-3.5 text-content-muted" />
+          <span>Showing {loading ? "..." : count} leaves</span>
+        </div>
       </div>
     </div>
   );

@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import useSWR from "swr";
 import Swal from "sweetalert2";
-import { Search, Filter, Building2, Calendar, CalendarDays } from "lucide-react";
+import { Search, Filter, Building2, Calendar, CalendarDays, FileDown } from "lucide-react";
 import GeneratePayslipModal, { EmployeeOption } from "@/app/components/admin/GeneratePayslipModal";
 import PayslipList, {
   CompanyDetailsData,
@@ -14,6 +14,7 @@ import {
   isPayslipReferenceQuery,
   matchesPayslipReferenceSearch,
 } from "@/app/components/payslips/payslipPdf";
+import { downloadMonthlyPayslipsPdf, monthlyPayslipRows } from "@/app/components/payslips/monthlyPayslipsPdf";
 import { FilterSelect } from "@/app/components/ui/FilterSelect";
 
 const ExtendedGeneratePayslipModal = GeneratePayslipModal as React.ComponentType<
@@ -123,6 +124,7 @@ export default function AdminPayslipsPage() {
   const [editingSlip, setEditingSlip] = useState<ExtendedPayslipRecord | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [monthPdfBusy, setMonthPdfBusy] = useState(false);
 
   // Both requests run in parallel and are cached — the employees key is
   // shared with the admin Employees page.
@@ -418,6 +420,33 @@ export default function AdminPayslipsPage() {
     setYearFilter(current.year);
   };
 
+  const monthPayslips = useMemo(() => {
+    if (monthFilter === "All" || yearFilter === "All") return [];
+    return (payslips || []).filter((slip) => {
+      const { monthName, year } = parsePayslipPeriod(slip.period || "");
+      return Boolean(
+        monthName &&
+          year &&
+          normalizeMonth(monthName) === normalizeMonth(monthFilter) &&
+          year === yearFilter
+      );
+    });
+  }, [monthFilter, payslips, yearFilter]);
+
+  const downloadMonthPdf = async () => {
+    if (monthFilter === "All" || yearFilter === "All" || monthPayslips.length === 0 || monthPdfBusy) return;
+    setMonthPdfBusy(true);
+    try {
+      await downloadMonthlyPayslipsPdf({
+        periodLabel: `${monthFilter} ${yearFilter}`,
+        companyDetails,
+        rows: monthlyPayslipRows(monthPayslips, (employeeId) => departmentByEmployeeId.get(employeeId) || ""),
+      });
+    } finally {
+      setMonthPdfBusy(false);
+    }
+  };
+
   const periodSummary =
     monthFilter === "All" && yearFilter === "All"
       ? ""
@@ -440,15 +469,27 @@ export default function AdminPayslipsPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            setEditingSlip(null);
-            setIsModalOpen(true);
-          }}
-          className="inline-flex w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-brand-accent px-5 py-2.5 text-xs font-bold text-white shadow-xs transition-all duration-150 hover:bg-brand-hover active:scale-[0.98] cursor-pointer sm:w-auto"
-        >
-          <span>Record Payment</span>
-        </button>
+        <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
+          <button
+            type="button"
+            onClick={() => void downloadMonthPdf()}
+            disabled={monthFilter === "All" || yearFilter === "All" || monthPayslips.length === 0 || monthPdfBusy}
+            title={monthFilter === "All" || yearFilter === "All" ? "Choose one month and year" : "Download every paid payslip for this month"}
+            className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-line-subtle bg-white px-4 py-2.5 text-xs font-bold text-content-main shadow-xs transition hover:bg-surface-main disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          >
+            <FileDown className="h-3.5 w-3.5" />
+            {monthPdfBusy ? "Preparing..." : "Month PDF"}
+          </button>
+          <button
+            onClick={() => {
+              setEditingSlip(null);
+              setIsModalOpen(true);
+            }}
+            className="inline-flex w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-brand-accent px-5 py-2.5 text-xs font-bold text-white shadow-xs transition-all duration-150 hover:bg-brand-hover active:scale-[0.98] cursor-pointer sm:w-auto"
+          >
+            <span>Record Payment</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter bar — full width, aligned grid */}

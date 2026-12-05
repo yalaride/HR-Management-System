@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { Loader2, ShieldAlert, CheckCircle2, XCircle, CalendarDays, Trash2 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { ApiError } from "@/lib/api-client";
+import { karachiToday, leaveOverlapsMonth, monthKey, monthLabel, shiftMonth } from "@/lib/monthly-leave";
+import { FilterSelect } from "@/app/components/ui/FilterSelect";
 
 interface HeadLeave {
   id: string;
@@ -50,6 +52,7 @@ export default function HeadLeavesPage() {
   const canDelete = session?.user?.role === "admin" || Boolean(desk?.active);
   const [actioningId, setActioningId] = useState<string | null>(null);
   const [filter, setFilter] = useState<"All" | "Pending" | "Approved" | "Rejected">("All");
+  const [month, setMonth] = useState(() => monthKey(karachiToday()));
 
   const { data, error, isLoading, mutate } = useSWR<{ leaves?: HeadLeave[] }>("/api/employee/head-leaves");
   const forbidden = error instanceof ApiError && error.status === 403;
@@ -145,8 +148,28 @@ export default function HeadLeavesPage() {
     );
   }
 
-  const filtered = filter === "All" ? leaves : leaves.filter((leave) => leave.status === filter);
+  const filtered = leaves.filter(
+    (leave) =>
+      (filter === "All" || leave.status === filter) &&
+      leaveOverlapsMonth(leave.startDate, leave.endDate, month)
+  );
   const pendingCount = leaves.filter((leave) => leave.status === "Pending").length;
+  const runningMonth = monthKey(karachiToday());
+  const monthOptions = [
+    { value: "All", label: "All months" },
+    ...[...new Set([
+      runningMonth,
+      shiftMonth(runningMonth, -1),
+      shiftMonth(runningMonth, 1),
+      ...leaves.flatMap((leave) => [leave.startDate.slice(0, 7), leave.endDate.slice(0, 7)]),
+    ])]
+      .filter((value) => /^\d{4}-\d{2}$/.test(value))
+      .sort((a, b) => b.localeCompare(a))
+      .map((value) => ({
+        value,
+        label: value === runningMonth ? `${monthLabel(value)} · Now` : monthLabel(value),
+      })),
+  ];
 
   return (
     <div className="min-h-screen bg-surface-main text-content-main antialiased">
@@ -165,21 +188,30 @@ export default function HeadLeavesPage() {
           )}
         </div>
 
-        <div className="flex gap-2">
-          {(["Pending", "All", "Approved", "Rejected"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => setFilter(item)}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition cursor-pointer ${
-                filter === item
-                  ? "bg-brand-accent text-white border-brand-accent"
-                  : "bg-white text-content-secondary border-line-subtle hover:text-content-main"
-              }`}
-            >
-              {item}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex gap-2">
+            {(["Pending", "All", "Approved", "Rejected"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setFilter(item)}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition cursor-pointer ${
+                  filter === item
+                    ? "bg-brand-accent text-white border-brand-accent"
+                    : "bg-white text-content-secondary border-line-subtle hover:text-content-main"
+                }`}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+          <FilterSelect
+            ariaLabel="Filter head leaves by month"
+            options={monthOptions}
+            value={month}
+            onChange={setMonth}
+            className="min-w-40"
+          />
         </div>
 
         <div className="bg-white border border-line-subtle rounded-2xl shadow-sm overflow-hidden">
